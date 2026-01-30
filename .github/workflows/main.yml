@@ -1,0 +1,88 @@
+name: DEVXLINUX – 5 Instances with Chrome (Save on Cancel)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ts_authkey:
+        description: "Tailscale Auth Key"
+        required: true
+        type: string
+
+jobs:
+  linux-session:
+    runs-on: ubuntu-latest
+    timeout-minutes: 305
+    
+    strategy:
+      fail-fast: false
+      matrix:
+        instance: [1, 2, 3, 4, 5]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Desktop & VNC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xfce4 xfce4-goodies tigervnc-standalone-server dbus-x11
+          
+          # Set VNC Password (Pass: Lin!9Xq#2025)
+          mkdir -p ~/.vnc
+          echo "Lin!9Xq#2025" | vncpasswd -f > ~/.vnc/passwd
+          chmod 600 ~/.vnc/passwd
+          
+          # Create startup script for Xfce Desktop
+          echo "#!/bin/sh
+          xrdb \$HOME/.Xresources
+          startxfce4 &" > ~/.vnc/xstartup
+          chmod +x ~/.vnc/xstartup
+
+      - name: Install Google Chrome
+        run: |
+          wget https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+          sudo apt-get install -y ./google-chrome-stable_current_amd64.deb
+
+      - name: Restore Session Cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/PersistentData
+            ~/Downloads
+            ~/.config/google-chrome
+          key: lin-v2-${{ matrix.instance }}-${{ github.run_id }}
+          restore-keys: |
+            lin-v2-${{ matrix.instance }}-
+
+      - name: Start Tailscale
+        run: |
+          curl -fsSL https://tailscale.com/install.sh | sh
+          sudo tailscale up --authkey "${{ inputs.ts_authkey }}" --hostname "DEVXLINUX-${{ matrix.instance }}" --accept-dns=false
+
+      - name: Start VNC Server
+        run: |
+          # Start VNC on Port 5901
+          vncserver :1 -geometry 1280x720 -depth 24
+          
+      - name: Connection Info
+        run: |
+          IP=$(tailscale ip -4)
+          echo "----------------------------------------------------"
+          echo "INSTANCE NUMBER: ${{ matrix.instance }}"
+          echo "IP ADDRESS: $IP"
+          echo "VNC PORT: 5901"
+          echo "VNC PASSWORD: Lin!9Xq#2025"
+          echo "----------------------------------------------------"
+          
+          # Keep alive
+          sleep 18000 || echo "Saving data..."
+
+      - name: Save Cache Always
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/PersistentData
+            ~/Downloads
+            ~/.config/google-chrome
+          key: lin-v2-${{ matrix.instance }}-${{ github.run_id }}-${{ github.run_attempt }}
